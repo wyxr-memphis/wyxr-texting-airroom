@@ -650,6 +650,27 @@ Advanced search and filtering capabilities for the admin panel, allowing staff t
 
 ---
 
+### 4b. Reply to DJs from `/admin/djs` (as well as Slack)
+
+**Status:** 📋 Planned, not started (scoped December 12, 2026)
+
+**Description:**
+Staff can answer a DJ's text from the "Latest DJ replies" feed on `/admin/djs`, not only by replying in the DJ's Slack thread. Slack stays the full record: every reply sent from the page is also posted into that DJ's Slack thread. The relay ignores bot posts (`event.bot_id`), so the mirrored post can't text the DJ a second time.
+
+**Plan:**
+1. **Shared send service** (`server/services/djReply.js`): move the rules and the Twilio send out of `handleEvent` in `server/routes/slackEvents.js` into `sendDjReply({ djId, text, source })`, which returns sent, skipped or failed with a reason. The rules are the 3-segment limit, the messaging kill switch, removed, opted-out and not-signed-up DJs, and carrier opt-out 21610 (which also marks the DJ opted out). The Slack route keeps its thread notices and ✅ reaction, and Slack replies behave exactly as they do now.
+2. **Migration:** add `source` (`'slack'` | `'web'`, default `'slack'`) to `dj_outbound_replies`, and make `slack_ts` nullable. UNIQUE still allows multiple NULLs, so Slack's protection against duplicate deliveries keeps working.
+3. **Endpoint:** `POST /admin/djs/:id/reply`, guarded by `requireStaffAdmin`. It validates the text, calls `sendDjReply`, then posts "Sent from the admin page: …" in the DJ's active Slack thread. If the DJ has no thread within `DJ_SLACK_THREAD_DAYS`, it starts one and records it in `dj_slack_threads`, so the DJ's next text lands in the same thread.
+4. **Page:** a Reply button on each "Text from DJ" feed item opens a text box with a live segment counter (limit 3) and Send/Cancel. After a send it shows the result and marks the DJ's text read. Web replies are labeled "Staff reply via admin page". The button is disabled while a send is in flight, so a double-click can't send two texts.
+5. **Tests:** a web reply sends and also posts to Slack. It is blocked for removed, opted-out and not-signed-up DJs, when messaging is paused, and when it's too long. A non-staff login gets 403. Slack replies are unchanged.
+6. **Docs:** update `DJ_TEXTING.md`, then deploy and check the live page.
+
+**Known limitation:** everyone uses one shared staff login, so the page can't record who sent a reply. Slack doesn't show who replied today either, though it does store each person's Slack user ID. Knowing who sent what would need individual staff logins, which is a bigger change.
+
+**Estimated Effort:** about half a day.
+
+---
+
 ## Future Enhancement Ideas
 
 ### 5. DJ Shift Management
