@@ -230,6 +230,11 @@ const DJ_STYLES = `
     tr.removed td { opacity:0.55; }
     .table-wrap { overflow-x:auto; }
     .btn-small { padding:6px 12px; font-size:0.85rem; }
+    th.sortable { cursor:pointer; user-select:none; white-space:nowrap; }
+    th.sortable:hover { color:#fff; }
+    th.sortable::after { content:' \\2195'; opacity:0.35; font-size:0.8em; }
+    th.sortable[aria-sort="ascending"]::after { content:' \\25B2'; opacity:1; }
+    th.sortable[aria-sort="descending"]::after { content:' \\25BC'; opacity:1; }
   </style>`;
 
 const notices = () => {
@@ -278,13 +283,14 @@ router.get('/djs', requireStaffAdmin, async (req, res) => {
       ? '<tr><td colspan="6" class="muted">No DJs yet. Add one below.</td></tr>'
       : roster.map((dj) => {
         const st = statusOf(dj);
+        const statusRank = { signedup: 0, waiting: 1, optedout: 2, removed: 3 }[st.key] * 2 + (slack.hasName(dj) ? 0 : 1);
         return `
         <tr class="${dj.active ? '' : 'removed'}">
           <td>${escapeHtml(dj.first_name || '')}</td>
           <td>${escapeHtml(dj.last_name || '')}</td>
           <td>${escapeHtml(dj.show_name || '')}</td>
-          <td>${escapeHtml(formatPhone(dj.phone_number))}</td>
-          <td>
+          <td data-sort="${escapeHtml(String(dj.phone_number || '').replace(/\D/g, ''))}">${escapeHtml(formatPhone(dj.phone_number))}</td>
+          <td data-sort="${statusRank}">
             <span class="badge badge-${st.key}">${escapeHtml(st.label)}</span>
             ${slack.hasName(dj) ? '' : '<span class="badge badge-needsname">Needs name</span>'}
           </td>
@@ -352,8 +358,8 @@ router.get('/djs', requireStaffAdmin, async (req, res) => {
 
   <div class="panel" style="padding:0; overflow:hidden;">
     <div class="table-wrap">
-      <table>
-        <thead><tr><th>First name</th><th>Last name</th><th>Show</th><th>Phone</th><th>Status</th><th></th></tr></thead>
+      <table id="roster">
+        <thead><tr><th class="sortable" data-col="0">First name</th><th class="sortable" data-col="1">Last name</th><th class="sortable" data-col="2">Show</th><th class="sortable" data-col="3">Phone</th><th class="sortable" data-col="4" data-numeric="1">Status</th><th></th></tr></thead>
         <tbody>${rosterRows}</tbody>
       </table>
     </div>
@@ -403,6 +409,34 @@ router.get('/djs', requireStaffAdmin, async (req, res) => {
     } catch (err) { $('form-error').textContent = err.message; }
   });
   $('cancel-edit').addEventListener('click', resetForm);
+
+  // Click a roster column header to sort; click again to reverse. Blanks sort last.
+  (function () {
+    const table = $('roster');
+    const tbody = table.tBodies[0];
+    const heads = table.querySelectorAll('th.sortable');
+    const keyOf = (row, col) => {
+      const cell = row.cells[col];
+      return (cell.dataset.sort !== undefined ? cell.dataset.sort : cell.textContent).trim();
+    };
+    heads.forEach((th) => th.addEventListener('click', () => {
+      const rows = Array.from(tbody.rows);
+      if (rows.length < 2 || rows[0].cells.length < 2) return;
+      const col = Number(th.dataset.col);
+      const dir = th.getAttribute('aria-sort') === 'ascending' ? -1 : 1;
+      const numeric = !!th.dataset.numeric;
+      rows.sort((a, b) => {
+        const x = keyOf(a, col), y = keyOf(b, col);
+        if (!x && !y) return 0;
+        if (!x) return 1;
+        if (!y) return -1;
+        return dir * (numeric ? Number(x) - Number(y) : x.localeCompare(y, undefined, { sensitivity: 'base', numeric: true }));
+      });
+      rows.forEach((r) => tbody.appendChild(r));
+      heads.forEach((h) => h.removeAttribute('aria-sort'));
+      th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+    }));
+  })();
 
   document.addEventListener('click', async (e) => {
     const t = e.target;
