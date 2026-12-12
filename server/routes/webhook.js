@@ -125,10 +125,12 @@ router.post('/sms', express.urlencoded({ extended: false }), validateTwilioReque
     // NEW CONTACT - First time texting
     if (contactResult.rows.length === 0) {
       // Create contact with pending status
-      await pool.query(
+      // A number on the DJ roster gets the DJ's name here (trigger from migration 008).
+      const { rows: [created] } = await pool.query(
         `INSERT INTO contacts
          (phone_number, opted_in, pending_message, pending_timestamp, first_contact_timestamp, last_message_timestamp)
-         VALUES ($1, false, $2, NOW(), NOW(), NOW())`,
+         VALUES ($1, false, $2, NOW(), NOW(), NOW())
+         RETURNING first_name, last_name`,
         [From, Body]
       );
 
@@ -139,7 +141,7 @@ router.post('/sms', express.urlencoded({ extended: false }), validateTwilioReque
       // Broadcast to DJs so they can see the message (Reply is gated on opt-in status)
       const io = req.app.get('io');
       if (io) {
-        io.emit('message:new', { ...message, opted_in: false, first_name: null });
+        io.emit('message:new', { ...message, opted_in: false, first_name: created.first_name, last_name: created.last_name });
       }
 
       console.log('New contact - opt-in request sent, message broadcast to DJs:', From);
@@ -167,7 +169,7 @@ router.post('/sms', express.urlencoded({ extended: false }), validateTwilioReque
       // Broadcast to DJs (include opted_in so Reply button appears immediately)
       const io = req.app.get('io');
       if (io) {
-        io.emit('message:new', { ...message, opted_in: true, first_name: contact.first_name });
+        io.emit('message:new', { ...message, opted_in: true, first_name: contact.first_name, last_name: contact.last_name });
       }
       console.log('Message broadcast to DJs (opted-in contact)');
       res.type('text/xml');
@@ -206,7 +208,7 @@ router.post('/sms', express.urlencoded({ extended: false }), validateTwilioReque
           if (originalMessage.rows.length > 0) {
             const io = req.app.get('io');
             if (io) {
-              io.emit('message:new', { ...originalMessage.rows[0], opted_in: true, first_name: contact.first_name });
+              io.emit('message:new', { ...originalMessage.rows[0], opted_in: true, first_name: contact.first_name, last_name: contact.last_name });
             }
             console.log('Original pending message forwarded to DJs:', contact.pending_message);
           }
@@ -238,7 +240,7 @@ router.post('/sms', express.urlencoded({ extended: false }), validateTwilioReque
       // Broadcast to DJs (Reply remains gated on opt-in status)
       const io = req.app.get('io');
       if (io) {
-        io.emit('message:new', { ...message, opted_in: false, first_name: contact.first_name });
+        io.emit('message:new', { ...message, opted_in: false, first_name: contact.first_name, last_name: contact.last_name });
       }
 
       console.log('Pending contact - reminder sent, message broadcast to DJs:', From);

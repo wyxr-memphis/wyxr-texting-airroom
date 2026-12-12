@@ -53,7 +53,7 @@ function App() {
 
   const handleContactUpdated = useCallback((contact) => {
     setMessages((prev) =>
-      prev.map((msg) => msg.phone === contact.phone ? { ...msg, first_name: contact.first_name } : msg)
+      prev.map((msg) => msg.phone === contact.phone ? { ...msg, first_name: contact.first_name, last_name: contact.last_name ?? null } : msg)
     );
   }, []);
 

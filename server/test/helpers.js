@@ -54,6 +54,8 @@ async function resetDb() {
   await pool.query(fs.readFileSync(path.join(__dirname, '../db/schema.sql'), 'utf8'));
   // 007 must be safe to run on top of the updated schema.sql.
   await pool.query(fs.readFileSync(path.join(__dirname, '../db/migrations/007_add_dj_texting.sql'), 'utf8'));
+  // 008 likewise (it is also appended to schema.sql).
+  await pool.query(fs.readFileSync(path.join(__dirname, '../db/migrations/008_contacts_name_from_dj_roster.sql'), 'utf8'));
   twilioService.dryRun.reset();
   slack.dryRun.reset();
 }

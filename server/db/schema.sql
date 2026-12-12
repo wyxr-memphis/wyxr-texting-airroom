@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS blocked_numbers (
 CREATE TABLE IF NOT EXISTS contacts (
   id SERIAL PRIMARY KEY,
   phone_number VARCHAR(20) UNIQUE NOT NULL,
-  first_name VARCHAR(50),
+  first_name VARCHAR(100),
+  last_name VARCHAR(100),                        -- set from the DJ roster (migration 008)
   opted_in BOOLEAN NOT NULL DEFAULT false,
   opt_in_method VARCHAR(20),
   opt_in_timestamp TIMESTAMPTZ,
@@ -206,7 +207,8 @@ END
 $$;
 
 -- DJ texting (migration 007) - kept fully apart from listener contacts
--- DJ roster - staff-managed list of DJs. Never mixed with contacts.
+-- DJ roster - staff-managed list of DJs. Separate from contacts, except that a
+-- DJ's name is copied to a listener contact with the same number (migration 008).
 CREATE TABLE IF NOT EXISTS dj_roster (
   id SERIAL PRIMARY KEY,
   phone_number VARCHAR(20) UNIQUE NOT NULL,      -- E.164
@@ -295,6 +297,70 @@ BEGIN
   END IF;
 END
 $$;
+
+-- Listener contacts take the DJ roster name (migration 008, kept in sync with it)
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS last_name VARCHAR(100);
+-- Roster names can be up to 100 characters each. Only when needed: once the
+-- trigger below watches first_name, Postgres refuses to change its type.
+DO $$
+BEGIN
+  IF (SELECT character_maximum_length FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'contacts' AND column_name = 'first_name') < 100 THEN
+    ALTER TABLE contacts ALTER COLUMN first_name TYPE VARCHAR(100);
+  END IF;
+END
+$$;
+
+-- Before a contact is written: if its number is a DJ with both names, use them.
+CREATE OR REPLACE FUNCTION contacts_take_dj_name() RETURNS trigger AS $$
+DECLARE
+  dj RECORD;
+BEGIN
+  SELECT first_name, last_name INTO dj
+  FROM dj_roster
+  WHERE phone_number = NEW.phone_number
+    AND btrim(COALESCE(first_name, '')) <> ''
+    AND btrim(COALESCE(last_name, '')) <> ''
+  LIMIT 1;
+  IF FOUND THEN
+    NEW.first_name := dj.first_name;
+    NEW.last_name := dj.last_name;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS contacts_take_dj_name ON contacts;
+CREATE TRIGGER contacts_take_dj_name
+  BEFORE INSERT OR UPDATE OF phone_number, first_name, last_name ON contacts
+  FOR EACH ROW EXECUTE FUNCTION contacts_take_dj_name();
+
+-- After a DJ's name or number is saved: copy the name to a matching contact.
+CREATE OR REPLACE FUNCTION dj_roster_push_name_to_contact() RETURNS trigger AS $$
+BEGIN
+  IF btrim(COALESCE(NEW.first_name, '')) <> '' AND btrim(COALESCE(NEW.last_name, '')) <> '' THEN
+    UPDATE contacts
+    SET first_name = NEW.first_name, last_name = NEW.last_name
+    WHERE phone_number = NEW.phone_number
+      AND (first_name IS DISTINCT FROM NEW.first_name OR last_name IS DISTINCT FROM NEW.last_name);
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS dj_roster_push_name_to_contact ON dj_roster;
+CREATE TRIGGER dj_roster_push_name_to_contact
+  AFTER INSERT OR UPDATE OF phone_number, first_name, last_name ON dj_roster
+  FOR EACH ROW EXECUTE FUNCTION dj_roster_push_name_to_contact();
+
+-- Backfill contacts that already match a named DJ.
+UPDATE contacts c
+SET first_name = d.first_name, last_name = d.last_name
+FROM dj_roster d
+WHERE d.phone_number = c.phone_number
+  AND btrim(COALESCE(d.first_name, '')) <> ''
+  AND btrim(COALESCE(d.last_name, '')) <> ''
+  AND (c.first_name IS DISTINCT FROM d.first_name OR c.last_name IS DISTINCT FROM d.last_name);
 
 -- Insert default settings
 INSERT INTO settings (key, value) VALUES ('messaging_enabled', 'true')

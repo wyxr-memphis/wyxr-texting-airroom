@@ -144,7 +144,9 @@ router.get('/messages/search', requireAuth, async (req, res) => {
       SELECT m.*,
              EXISTS(SELECT 1 FROM blocked_numbers b WHERE b.phone = m.phone) as is_blocked,
              COALESCE(c.opted_in, false) as opted_in,
-             c.first_name
+             c.first_name,
+             c.last_name,
+             NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS contact_name
       FROM messages m
       LEFT JOIN contacts c ON m.phone = c.phone_number
       WHERE ${conditions.join(' AND ')}
@@ -180,7 +182,9 @@ router.get('/messages', requireAuthAdmin, async (req, res) => {
     const result = await pool.query(`
       SELECT m.id, m.phone, m.text, m.timestamp, m.read, m.replied, m.reply_text, m.replied_at, m.created_at,
              COALESCE(c.opted_in, false) as opted_in,
-             c.first_name
+             c.first_name,
+             c.last_name,
+             NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS contact_name
       FROM messages m
       LEFT JOIN contacts c ON m.phone = c.phone_number
       ORDER BY m.timestamp DESC
@@ -636,7 +640,7 @@ router.get('/messages', requireAuthAdmin, async (req, res) => {
         <tbody>
           ${messages.map(msg => `
             <tr data-id="${msg.id}">
-              <td class="phone">${msg.first_name ? `<div class="contact-name">${escapeHtml(msg.first_name)}</div>` : ''}${escapeHtml(formatPhone(msg.phone))}</td>
+              <td class="phone">${msg.contact_name ? `<div class="contact-name">${escapeHtml(msg.contact_name)}</div>` : ''}${escapeHtml(formatPhone(msg.phone))}</td>
               <td class="message-text">
                 ${escapeHtml(msg.text)}
                 ${msg.replied ? `<div class="reply-text">↳ Reply: ${escapeHtml(msg.reply_text || '')}</div>` : ''}
@@ -790,7 +794,7 @@ router.get('/messages', requireAuthAdmin, async (req, res) => {
 
       tbody.innerHTML = messages.map(msg => \`
         <tr data-id="\${msg.id}">
-          <td class="phone">\${msg.first_name ? \`<div class="contact-name">\${escapeHtml(msg.first_name)}</div>\` : ''}\${escapeHtml(formatPhone(msg.phone))}</td>
+          <td class="phone">\${msg.contact_name ? \`<div class="contact-name">\${escapeHtml(msg.contact_name)}</div>\` : ''}\${escapeHtml(formatPhone(msg.phone))}</td>
           <td class="message-text">
             \${escapeHtml(msg.text)}
             \${msg.replied ? \`<div class="reply-text">↳ Reply: \${escapeHtml(msg.reply_text || '')}</div>\` : ''}
@@ -926,7 +930,7 @@ router.get('/messages', requireAuthAdmin, async (req, res) => {
           ['ID', 'Name', 'Phone', 'Message', 'Timestamp', 'Read', 'Replied', 'Reply Text', 'Blocked'],
           ...messages.map(m => [
             m.id,
-            (m.first_name || '').replace(/"/g, '""'),
+            (m.contact_name || '').replace(/"/g, '""'),
             m.phone,
             m.text.replace(/"/g, '""'),  // Escape quotes
             new Date(m.timestamp).toISOString(),
@@ -1421,7 +1425,9 @@ router.patch('/contacts/:phone', requireAuth, async (req, res) => {
     const name = first_name !== undefined ? (first_name.trim().slice(0, 50) || null) : null;
 
     const result = await pool.query(
-      'UPDATE contacts SET first_name = $1 WHERE phone_number = $2 RETURNING *',
+      // One box holds the whole name, so any old last name goes. (A number on the
+      // DJ roster keeps the roster name whatever is sent: migration 008.)
+      'UPDATE contacts SET first_name = $1, last_name = NULL WHERE phone_number = $2 RETURNING *',
       [name, phone]
     );
 
@@ -1432,7 +1438,8 @@ router.patch('/contacts/:phone', requireAuth, async (req, res) => {
     // Broadcast to DJ dashboards so names update in real time
     const io = req.app.get('io');
     if (io) {
-      io.emit('contact:updated', { phone, first_name: name });
+      // Send the saved row's names: a DJ's number keeps the DJ roster name (migration 008).
+      io.emit('contact:updated', { phone, first_name: result.rows[0].first_name, last_name: result.rows[0].last_name });
     }
 
     res.json(result.rows[0]);
@@ -1449,6 +1456,14 @@ router.get('/contacts', requireAuthAdmin, async (req, res) => {
       SELECT
         c.phone_number,
         c.first_name,
+        c.last_name,
+        NULLIF(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS contact_name,
+        EXISTS (
+          SELECT 1 FROM dj_roster d
+          WHERE d.phone_number = c.phone_number
+            AND btrim(COALESCE(d.first_name, '')) <> ''
+            AND btrim(COALESCE(d.last_name, '')) <> ''
+        ) AS name_from_dj_roster,
         c.source,
         c.opted_in,
         c.opt_in_method,
@@ -1963,10 +1978,13 @@ router.get('/contacts', requireAuthAdmin, async (req, res) => {
             ? `<button class="btn-unblock-contact contact-unblock-btn" data-phone="${escapeHtml(contact.phone_number)}">Unblock</button>`
             : `<button class="btn-block-contact contact-block-btn" data-phone="${escapeHtml(contact.phone_number)}">Block</button>`;
 
-          const nameDisplay = contact.first_name
-            ? `<span class="contact-name-display">${escapeHtml(contact.first_name)}</span>`
+          const nameDisplay = contact.contact_name
+            ? `<span class="contact-name-display">${escapeHtml(contact.contact_name)}</span>`
             : '<span style="color:#555">—</span>';
-          const nameCell = `<td>${nameDisplay} <button class="edit-name-btn" data-phone="${escapeHtml(contact.phone_number)}" title="Edit name" onclick="editContactName(this)">✎</button></td>`;
+          // A DJ's name comes from the DJ roster (migration 008), so it is changed there, not here.
+          const nameCell = contact.name_from_dj_roster
+            ? `<td>${nameDisplay} <span class="method-badge" title="This number is on the DJ roster. Change the name on the DJ roster page.">DJ roster</span></td>`
+            : `<td>${nameDisplay} <button class="edit-name-btn" data-phone="${escapeHtml(contact.phone_number)}" title="Edit name" onclick="editContactName(this)">✎</button></td>`;
           const sourceCell = `<td><span class="timestamp">${escapeHtml(contact.source || '—')}</span></td>`;
 
           return `

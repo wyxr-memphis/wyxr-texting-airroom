@@ -19,7 +19,9 @@ const groupIntoConversations = (messages) => {
     const unread = sorted.filter(m => !m.read);
     const opted_in = sorted.some(m => m.opted_in === true);
     const latestTimestamp = sorted[sorted.length - 1].timestamp;
-    const first_name = sorted.find(m => m.first_name)?.first_name || null;
+    // First and last name; a DJ's number carries the DJ roster name.
+    const named = sorted.find(m => m.first_name);
+    const name = named ? [named.first_name, named.last_name].filter(Boolean).join(' ') : null;
 
     return {
       phone,
@@ -28,7 +30,7 @@ const groupIntoConversations = (messages) => {
       unreadCount: unread.length,
       opted_in,
       latestTimestamp,
-      first_name,
+      name,
     };
   }).sort(
     (a, b) => new Date(b.latestTimestamp) - new Date(a.latestTimestamp)

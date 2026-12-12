@@ -183,6 +183,28 @@ Migration `server/db/migrations/007_add_dj_texting.sql` (also in
   The worker still sends one text per tick, oldest broadcast first, so a DJ
   notice may wait behind a listener broadcast that started earlier.
 
+### DJ names on listener contacts (migration 008)
+
+`server/db/migrations/008_contacts_name_from_dj_roster.sql` (also appended to
+`schema.sql`):
+
+- Adds `contacts.last_name` and widens `contacts.first_name` to 100 characters.
+- When a listener contact's number is on the DJ roster and the roster has both
+  a first and last name, the contact carries that same name. **The roster
+  wins**: it replaces whatever name the contact had.
+- Two triggers enforce it on every write path: `contacts_take_dj_name` (before
+  a contact is written) and `dj_roster_push_name_to_contact` (after a DJ's
+  name or number is saved: add/edit on `/admin/djs`, or a name the DJ texts).
+- It never creates a contact, so a DJ who has never texted the listener line
+  does not join the listener list.
+- On `/admin/contacts` a DJ's name shows a **DJ roster** tag instead of the
+  edit pencil: change it on `/admin/djs`. Other listeners keep one name box.
+- The DJ dashboard, `/admin/messages`, `/admin/contacts` and the CSV export
+  show first and last name together.
+- Run it in production with
+  `psql "<External Database URL>" -v ON_ERROR_STOP=1 -f server/db/migrations/008_contacts_name_from_dj_roster.sql`.
+  It is safe to run more than once.
+
 ## Local development and tests
 
 ```bash

@@ -91,6 +91,22 @@ const djJson = (dj) => ({
 // JSON endpoints
 // ---------------------------------------------------------------------------
 
+// A DJ's name is copied to a listener contact with the same number by a
+// trigger (migration 008). Tell open DJ dashboards so the name shows at once.
+const announceContactName = async (req, phone) => {
+  try {
+    const io = req.app.get('io');
+    if (!io) return;
+    const { rows: [c] } = await pool.query(
+      'SELECT first_name, last_name FROM contacts WHERE phone_number = $1',
+      [phone]
+    );
+    if (c) io.emit('contact:updated', { phone, first_name: c.first_name, last_name: c.last_name });
+  } catch (err) {
+    console.error('[dj] could not announce contact name:', err.message);
+  }
+};
+
 // POST /admin/djs - add a DJ (or bring back a removed one with the same number)
 router.post('/djs', requireStaff, async (req, res) => {
   const { value, error } = parseDjInput(req.body);
@@ -122,6 +138,7 @@ router.post('/djs', requireStaff, async (req, res) => {
         [value.phone, value.firstName, value.lastName, value.showName, value.notes, req.session.username || null]
       ));
     }
+    await announceContactName(req, row.phone_number);
     res.json(djJson(row));
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'That number is already on the DJ roster.' });
@@ -146,6 +163,7 @@ router.patch('/djs/:id', requireStaff, async (req, res) => {
       [req.params.id, value.phone, value.firstName, value.lastName, value.showName, value.notes]
     );
     if (!row) return res.status(404).json({ error: 'DJ not found' });
+    await announceContactName(req, row.phone_number);
     res.json(djJson(row));
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Another DJ already has that number.' });
