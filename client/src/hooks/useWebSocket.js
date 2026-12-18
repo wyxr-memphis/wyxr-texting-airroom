@@ -13,20 +13,25 @@ const useWebSocket = (authenticated, wsToken, onMessageNew, onMessageUpdated, on
       return;
     }
 
-    // Connect directly to Render in production (bypasses Vercel, which can't
-    // reliably proxy WebSocket auth with a cookie on the Vercel domain).
-    // In dev, use REACT_APP_API_URL (defaults to localhost:3001).
+    // On the apps box (texts.wyxr.org) the client, API and socket.io share one
+    // host, so connect same-origin: the image build sets
+    // REACT_APP_WS_SAME_ORIGIN=true. On Vercel, connect directly to Render
+    // (Vercel can't reliably proxy WebSocket auth with a cookie on the Vercel
+    // domain). In dev, use REACT_APP_API_URL (defaults to localhost:3001).
     const WS_URL = process.env.NODE_ENV === 'production'
-      ? 'https://wyxr-texting-airroom.onrender.com'
+      ? (process.env.REACT_APP_WS_SAME_ORIGIN === 'true'
+        ? undefined
+        : 'https://wyxr-texting-airroom.onrender.com')
       : (process.env.REACT_APP_API_URL || 'http://localhost:3001');
 
-    const socket = io(WS_URL, {
+    const options = {
       auth: { token: wsToken },
       withCredentials: true,
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionAttempts: Infinity,
-    });
+    };
+    const socket = WS_URL ? io(WS_URL, options) : io(options);
 
     socketRef.current = socket;
 

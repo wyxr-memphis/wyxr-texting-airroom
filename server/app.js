@@ -22,6 +22,7 @@ const allowedOrigins = [
   process.env.FRONTEND_URL || 'http://localhost:3000',
   'https://wyxr-texting-airroom.vercel.app',
   'https://wyxr-texting-airroom.onrender.com',
+  'https://texts.wyxr.org',
   'https://wyxr.org',
   'https://www.wyxr.org'
 ];
