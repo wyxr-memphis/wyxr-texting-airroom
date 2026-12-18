@@ -11,9 +11,9 @@ name: deploy
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'files/**']
+    paths-ignore: ['**.md', 'files/**', 'client/vercel.json']
   pull_request:
-    paths-ignore: ['**.md', 'files/**']
+    paths-ignore: ['**.md', 'files/**', 'client/vercel.json']
   workflow_dispatch:
 
 permissions:

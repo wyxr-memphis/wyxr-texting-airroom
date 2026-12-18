@@ -2,22 +2,11 @@
   "buildCommand": "npm run build",
   "outputDirectory": "build",
   "devCommand": "npm start",
-  "rewrites": [
+  "redirects": [
     {
-      "source": "/api/:path*",
-      "destination": "https://wyxr-texting-airroom.onrender.com/api/:path*"
-    },
-    {
-      "source": "/webhook/:path*",
-      "destination": "https://wyxr-texting-airroom.onrender.com/webhook/:path*"
-    },
-    {
-      "source": "/socket.io/:path*",
-      "destination": "https://wyxr-texting-airroom.onrender.com/socket.io/:path*"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "source": "/:path*",
+      "destination": "https://texts.wyxr.org/:path*",
+      "permanent": false
     }
   ]
 }
