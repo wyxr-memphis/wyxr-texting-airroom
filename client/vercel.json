@@ -4,6 +4,11 @@
   "devCommand": "npm start",
   "redirects": [
     {
+      "source": "/",
+      "destination": "https://texts.wyxr.org/",
+      "permanent": false
+    },
+    {
       "source": "/:path*",
       "destination": "https://texts.wyxr.org/:path*",
       "permanent": false
