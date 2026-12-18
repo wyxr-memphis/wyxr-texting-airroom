@@ -1,0 +1,7 @@
+node_modules
+build
+client
+.env
+.env.*
+*.md
+vercel.json
