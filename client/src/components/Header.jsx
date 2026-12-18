@@ -4,7 +4,7 @@ import GettingStarted from './GettingStarted';
 import './Header.css';
 
 const Header = ({ unreadCount, messagingEnabled, onToggleMessaging, onLogout, pledgeDriveMode, onTogglePledgeDrive }) => {
-  const listenerPhone = process.env.REACT_APP_LISTENER_PHONE || '901-555-WYXR';
+  const listenerPhone = process.env.REACT_APP_LISTENER_PHONE || '901-460-3031';
 
   return (
     <header className="header">
